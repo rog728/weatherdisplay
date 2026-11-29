@@ -6,7 +6,7 @@
 <title>Desk Display</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-html{font-size:min(3.4vw,2.1vh);height:100%;background:#fff}
+html{font-size:min(3.4vw,1.75vh);height:100%;background:#fff;overflow:hidden}
 body{height:100%;display:flex;flex-direction:column;background:#fff;color:#000;
   font-family:"Helvetica Neue",Arial,sans-serif;
   padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
@@ -172,7 +172,7 @@ async function loadWeather() {
     $("fcGrid").innerHTML = fc;
   } catch (e) {
     $("cond").textContent = "Weather unavailable";
-    $("hilo").textContent = "Will retry at the next refresh";
+    $("hilo").textContent = "Retrying next refresh (" + (e && e.message ? e.message : "error") + ")";
   }
 }
 
@@ -218,10 +218,24 @@ async function loadSpy() {
   }
 }
 
+/* ---- Shrink everything to fit the screen height if needed ---- */
+function fit() {
+  const root = document.documentElement;
+  root.style.fontSize = "";
+  for (let i = 0; i < 4; i++) {
+    const h = Math.max(document.body.scrollHeight, root.scrollHeight);
+    if (h <= window.innerHeight + 1) break;
+    const cur = parseFloat(getComputedStyle(root).fontSize);
+    root.style.fontSize = (cur * window.innerHeight / h * 0.985) + "px";
+  }
+}
+window.addEventListener("resize", fit);
+
 /* ---- Refresh on the half hour ---- */
 async function refresh() {
   await Promise.all([loadWeather(), loadSpy()]);
   $("updated").textContent = "Updated " + clockStr(new Date());
+  fit();
   $("mode").textContent = CFG.DEMO ? "Preview with sample data" : "Refreshes every " + CFG.REFRESH_MIN + " min";
   const now = new Date(), step = CFG.REFRESH_MIN * 60e3;
   const wait = step - (now.getTime() % step) + 2000;     // next boundary, 2s past
