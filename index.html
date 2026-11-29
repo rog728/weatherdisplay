@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Desk Display</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{font-size:min(3.4vw,2.1vh);height:100%;background:#fff}
+body{height:100%;display:flex;flex-direction:column;background:#fff;color:#000;
+  font-family:"Helvetica Neue",Arial,sans-serif;
+  padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+section{padding:1.1rem 1.6rem;border-top:.4rem solid #000;display:flex;flex-direction:column;justify-content:center}
+section:first-of-type{border-top:0}
+#temp{font-size:10rem;letter-spacing:-.05em}
+#wx .cond{font-size:1.8rem}
+#wx .row>div:last-child{max-width:38%}
+#wx{flex:1.25}#fc{flex:.9}#spy{flex:1}
+.serif{font-family:Georgia,"Times New Roman",serif}
+.row{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem}
+.big{font-size:6.2rem;font-weight:800;letter-spacing:-.04em;line-height:1}
+.cond{font-size:2.1rem;font-weight:700;text-align:right}
+.sub{font-size:1.5rem;text-align:right;margin-top:.3rem}
+.hours{display:flex;margin-top:1rem;border-top:.12rem solid #000}
+.hours div{flex:1;padding:.6rem .2rem 0;text-align:center;border-left:.12rem solid #000;font-size:1.4rem}
+.hours div:first-child{border-left:0}
+.hours b{display:block;font-size:2rem}
+.fc{display:grid;grid-auto-flow:column;grid-template-rows:repeat(5,auto);grid-template-columns:1fr 1fr;column-gap:1.6rem}
+.d{display:flex;align-items:baseline;gap:.5rem;padding:.3rem 0;font-size:1.3rem;border-bottom:.1rem solid #000}
+.d:nth-child(5),.d:nth-child(10){border-bottom:0}
+.dn{font-weight:700;min-width:3.9rem}
+.dc{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dt{white-space:nowrap}
+.dt b{font-size:1.45rem}
+.label{font-size:1.5rem;font-weight:700}
+.chg{font-size:2.3rem;font-weight:700;margin-top:.4rem}
+.bar{position:relative;height:.5rem;background:#000;margin:1.4rem 0 .4rem}
+.bar i{position:absolute;top:-.55rem;width:.35rem;height:1.6rem;background:#000;border:.12rem solid #fff;outline:.12rem solid #000;transform:translateX(-50%)}
+.rng{display:flex;justify-content:space-between;font-size:1.4rem}
+.note{font-size:1.25rem;margin-top:.5rem}
+footer{border-top:.4rem solid #000;padding:.6rem 1.6rem;font-size:1.2rem;display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+
+<section id="wx">
+  <div class="row">
+    <div class="big" id="temp">--°</div>
+    <div>
+      <div class="cond" id="cond">Loading weather</div>
+      <div class="sub" id="hilo"></div>
+      <div class="sub" id="rain"></div>
+    </div>
+  </div>
+  <div class="hours" id="hours"></div>
+  <div class="note serif" id="place"></div>
+</section>
+
+<section id="fc">
+  <div class="fc" id="fcGrid"></div>
+</section>
+
+<section id="spy">
+  <div class="row">
+    <div>
+      <div class="label">SPY · S&amp;P 500 ETF</div>
+      <div class="big" id="price">--</div>
+    </div>
+    <div class="cond" id="chg"></div>
+  </div>
+  <div class="bar"><i id="mark" style="left:50%"></i></div>
+  <div class="rng"><span id="low">Low</span><span id="high">High</span></div>
+  <div class="note serif" id="spyNote"></div>
+</section>
+
+<footer><span id="updated"></span><span id="mode"></span></footer>
+
+<script>
+/* ---- Settings: edit these ---- */
+const CFG = {
+  LAT: 40.63, LON: -75.37, PLACE: "Bethlehem, PA",
+  UNITS: "fahrenheit",              // "fahrenheit" or "celsius"
+  FINNHUB_KEY: "dc4aco1r01qsbokh8vegdc4aco1r01qsbokh8vf0",
+  REFRESH_MIN: 30,                  // refresh on the half hour
+  DEMO: false                       // true shows sample data
+};
+
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, "0");
+const money = n => n.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const clockStr = d => { const h = d.getHours() % 12 || 12; return h + ":" + pad(d.getMinutes()) + (d.getHours() >= 12 ? " PM" : " AM"); };
+
+/* ---- Weather (Open-Meteo, no key needed) ---- */
+function wmo(c) {
+  if (c === 0) return "Clear";
+  if (c === 1) return "Mostly clear";
+  if (c === 2) return "Partly cloudy";
+  if (c === 3) return "Overcast";
+  if (c === 45 || c === 48) return "Fog";
+  if (c >= 51 && c <= 57) return "Drizzle";
+  if (c >= 61 && c <= 67) return "Rain";
+  if (c >= 71 && c <= 77) return "Snow";
+  if (c >= 80 && c <= 82) return "Showers";
+  if (c === 85 || c === 86) return "Snow showers";
+  if (c >= 95) return "Thunderstorms";
+  return "Unknown";
+}
+function wmoShort(c) {
+  if (c <= 1) return "Clear";
+  if (c === 2) return "Partly cloudy";
+  if (c === 3) return "Cloudy";
+  if (c === 45 || c === 48) return "Fog";
+  if (c >= 51 && c <= 57) return "Drizzle";
+  if ((c >= 61 && c <= 67)) return "Rain";
+  if (c >= 80 && c <= 82) return "Showers";
+  if ((c >= 71 && c <= 77) || c === 85 || c === 86) return "Snow";
+  if (c >= 95) return "Storms";
+  return "";
+}
+const localHour = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":00";
+
+function demoWeather() {
+  const now = new Date(), time = [], temp = [], pop = [], code = [];
+  for (let i = 0; i < 48; i++) {
+    const t = new Date(now.getTime() + i * 3600e3);
+    time.push(localHour(t)); temp.push(Math.round(46 + 8 * Math.sin((t.getHours() - 9) / 24 * 6.28)));
+    pop.push(i % 7 === 3 ? 40 : 10); code.push(i % 7 === 3 ? 61 : 2);
+  }
+  const days = [];
+  for (let i = 0; i < 10; i++) { const dd = new Date(now.getTime() + i * 86400e3); days.push(dd.getFullYear() + "-" + pad(dd.getMonth() + 1) + "-" + pad(dd.getDate())); }
+  return {current: {time: localHour(now), temperature_2m: 49, weather_code: 2},
+    daily: {time: days, weather_code: [2, 61, 3, 0, 1, 71, 3, 2, 80, 0],
+      temperature_2m_max: [54, 52, 50, 57, 60, 45, 44, 49, 51, 58],
+      temperature_2m_min: [39, 41, 38, 40, 44, 32, 30, 35, 37, 42],
+      precipitation_probability_max: [30, 70, 20, 5, 0, 60, 10, 20, 55, 5]},
+    hourly: {time, temperature_2m: temp, precipitation_probability: pop, weather_code: code}};
+}
+
+async function loadWeather() {
+  try {
+    let j;
+    if (CFG.DEMO) j = demoWeather();
+    else {
+      const u = "https://api.open-meteo.com/v1/forecast?latitude=" + CFG.LAT + "&longitude=" + CFG.LON +
+        "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+        "&hourly=temperature_2m,precipitation_probability,weather_code&temperature_unit=" + CFG.UNITS +
+        "&timezone=auto&forecast_days=10";
+      const r = await fetch(u);
+      if (!r.ok) throw new Error("weather " + r.status);
+      j = await r.json();
+    }
+    $("temp").textContent = Math.round(j.current.temperature_2m) + "°";
+    $("cond").textContent = wmo(j.current.weather_code);
+    $("hilo").textContent = "High " + Math.round(j.daily.temperature_2m_max[0]) + "° · Low " + Math.round(j.daily.temperature_2m_min[0]) + "°";
+    $("rain").textContent = "Rain chance " + j.daily.precipitation_probability_max[0] + "%";
+    $("place").textContent = CFG.PLACE;
+    const H = j.hourly; let s = H.time.findIndex(t => t > j.current.time); if (s < 0) s = 0;
+    let html = "";
+    for (let k = 0; k < 5; k++) {
+      const i = s + k * 2; if (i >= H.time.length) break;
+      const hr = parseInt(H.time[i].slice(11, 13), 10), lab = (hr % 12 || 12) + (hr >= 12 ? "p" : "a");
+      html += "<div>" + lab + "<b>" + Math.round(H.temperature_2m[i]) + "°</b>" + H.precipitation_probability[i] + "% rain</div>";
+    }
+    $("hours").innerHTML = html;
+    const D = j.daily; let fc = "";
+    for (let i = 0; i < Math.min(10, D.time.length); i++) {
+      const p = D.time[i].split("-"), dt = new Date(+p[0], +p[1] - 1, +p[2]), pr = D.precipitation_probability_max[i];
+      fc += '<div class="d"><span class="dn">' + (i === 0 ? "Today" : dt.toLocaleDateString("en-US", {weekday: "short"})) +
+        '</span><span class="dc">' + wmoShort(D.weather_code[i]) + (pr >= 30 ? " " + pr + "%" : "") +
+        '</span><span class="dt"><b>' + Math.round(D.temperature_2m_max[i]) + '°</b> ' + Math.round(D.temperature_2m_min[i]) + '°</span></div>';
+    }
+    $("fcGrid").innerHTML = fc;
+  } catch (e) {
+    $("cond").textContent = "Weather unavailable";
+    $("hilo").textContent = "Will retry at the next refresh";
+  }
+}
+
+/* ---- SPY quote (Finnhub free tier) ---- */
+function marketOpen() {
+  const p = new Intl.DateTimeFormat("en-US", {timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "numeric", hour12: false}).formatToParts(new Date());
+  const g = t => p.find(x => x.type === t).value;
+  const m = (parseInt(g("hour"), 10) % 24) * 60 + parseInt(g("minute"), 10);
+  return g("weekday") !== "Sat" && g("weekday") !== "Sun" && m >= 570 && m < 960;
+}
+
+function readCache() { try { return JSON.parse(localStorage.getItem("spyCache") || "null"); } catch (e) { return null; } }
+function writeCache(q) { try { localStorage.setItem("spyCache", JSON.stringify({q, at: Date.now()})); } catch (e) {} }
+
+async function loadSpy() {
+  const open = marketOpen();
+  try {
+    let q;
+    if (CFG.DEMO) q = {c: 612.48, d: 2.31, dp: 0.38, h: 613.9, l: 608.7, o: 609.5, pc: 610.17, t: Date.now() / 1000};
+    else if (CFG.FINNHUB_KEY.indexOf("PASTE") === 0) { $("spyNote").textContent = "Add your Finnhub key in the settings at the top of this file."; return; }
+    else {
+      const c = readCache();
+      if (!open && c && Date.now() - c.at < 3 * 3600e3) q = c.q;   // closed: skip pointless fetches
+      else {
+        const r = await fetch("https://finnhub.io/api/v1/quote?symbol=SPY&token=" + encodeURIComponent(CFG.FINNHUB_KEY));
+        if (!r.ok) throw new Error("quote " + r.status);
+        q = await r.json();
+        if (!q || !q.c) throw new Error("empty quote");
+        writeCache(q);
+      }
+    }
+    const up = q.d >= 0;
+    $("price").textContent = "$" + money(q.c);
+    $("chg").textContent = (up ? "▲ " : "▼ ") + money(Math.abs(q.d)) + " (" + money(Math.abs(q.dp)) + "%)";
+    $("low").textContent = "Low " + money(q.l);
+    $("high").textContent = "High " + money(q.h);
+    $("mark").style.left = (q.h > q.l ? Math.max(0, Math.min(100, (q.c - q.l) / (q.h - q.l) * 100)) : 50) + "%";
+    $("spyNote").textContent = "Open " + money(q.o) + " · Prev close " + money(q.pc) + " · " + (open ? "Market open" : "Market closed");
+  } catch (e) {
+    const c = readCache();
+    $("spyNote").textContent = c ? "Quote unavailable, showing the last saved price." : "Quote unavailable. Check your API key.";
+    if (c) { $("price").textContent = "$" + money(c.q.c); }
+  }
+}
+
+/* ---- Refresh on the half hour ---- */
+async function refresh() {
+  await Promise.all([loadWeather(), loadSpy()]);
+  $("updated").textContent = "Updated " + clockStr(new Date());
+  $("mode").textContent = CFG.DEMO ? "Preview with sample data" : "Refreshes every " + CFG.REFRESH_MIN + " min";
+  const now = new Date(), step = CFG.REFRESH_MIN * 60e3;
+  const wait = step - (now.getTime() % step) + 2000;     // next boundary, 2s past
+  setTimeout(refresh, wait);
+}
+refresh();
+</script>
+</body>
+</html>
