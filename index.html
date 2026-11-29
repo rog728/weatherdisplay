@@ -231,15 +231,28 @@ function fit() {
 }
 window.addEventListener("resize", fit);
 
+/* ---- Full page reload: picks up new code and clears e-ink ghosting ---- */
+function scheduleReload(ms) {
+  setTimeout(function () {
+    // check we are online first, so a Wi-Fi blip cannot leave the Boox on an error page
+    fetch(location.pathname + "?r=" + Date.now(), {cache: "no-store"})
+      .then(function (r) {
+        if (!r.ok) throw new Error("offline");
+        location.href = location.pathname + "?r=" + Date.now();
+      })
+      .catch(function () { scheduleReload(120000); });   // try again in 2 minutes
+  }, ms);
+}
+
 /* ---- Refresh on the half hour ---- */
 async function refresh() {
   await Promise.all([loadWeather(), loadSpy()]);
   $("updated").textContent = "Updated " + clockStr(new Date());
   fit();
-  $("mode").textContent = CFG.DEMO ? "Preview with sample data" : "Refreshes every " + CFG.REFRESH_MIN + " min";
+  $("mode").textContent = CFG.DEMO ? "Preview with sample data" : "Reloads every " + CFG.REFRESH_MIN + " min";
   const now = new Date(), step = CFG.REFRESH_MIN * 60e3;
   const wait = step - (now.getTime() % step) + 2000;     // next boundary, 2s past
-  setTimeout(refresh, wait);
+  scheduleReload(wait);
 }
 refresh();
 </script>
